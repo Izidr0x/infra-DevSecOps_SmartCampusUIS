@@ -1,3 +1,43 @@
+# DevSecOps CI/CD Pipeline — Smart Campus UIS
+
+> **English summary.** The full setup guide (in Spanish) is [below](#infraestructura-devsecops-smart-campus-uis).
+
+Self-hosted DevSecOps CI/CD platform built for my university thesis project (a two-person team: I designed and built the infrastructure and most of the pipeline setup, running on my own Proxmox homelab). On every run it builds, tests, scans and deploys a Java/Spring Boot microservices platform (Smart Campus UIS).
+
+![Architecture](docs/images/architecture.png)
+
+## What it does
+
+| Pipeline | Purpose | Steps |
+|---|---|---|
+| **CI-01** Source Compile - Unit Validation | Build & test | Checkout (branch or specific commit), Maven compile (JDK 21), JUnit tests, archive JARs + commit ID for traceability |
+| **CI-02** Security - Quality Gate | Code security & quality | SonarQube analysis, **Quality Gate that fails the build**, OWASP Dependency-Check against the NVD |
+| **CD-01** Containerization - Deployment | Ship | Docker build and version tags, Trivy image scan, push to Docker Hub, staged Docker Compose deployment of 12 services, automated smoke tests |
+| **Full Pipeline** | Orchestration | Runs CI-01 → CI-02 → CD-01 from a single job |
+
+**Stack:** Jenkins (Configuration as Code) · Nginx · SonarQube · PostgreSQL · OWASP Dependency-Check · Trivy · Docker / Docker Compose · Maven · Rocky Linux 9
+
+## Security design
+
+- **Network segmentation:** Jenkins, Nginx and SonarQube share a CI/CD network; SonarQube's PostgreSQL lives only on an internal network with no published port.
+- **Restricted access:** Jenkins is reachable only through Nginx over HTTPS (TLS 1.2/1.3), limited to allowed subnets and VPN.
+- **Secrets management:** the SonarQube token, NVD API key and Docker Hub credentials are stored as Jenkins credentials. No `.env` files, keys or certificates are committed.
+- **Security gates:** the SonarQube Quality Gate is enforced and stops the pipeline. Trivy and Dependency-Check run in **report mode** by design: their findings are archived as evidence on every run without blocking deployment. Switching them to blocking mode (for example, Trivy with `--severity CRITICAL --exit-code 1`) is a small change.
+
+## Screenshots
+
+| Jenkins jobs (all green) | SonarQube analysis |
+|---|---|
+| ![Jenkins jobs](docs/images/jenkins-jobs.png) | ![SonarQube analysis](docs/images/sonarqube-analysis.png) |
+
+| OWASP Dependency-Check report | Trivy image scan |
+|---|---|
+| ![Dependency-Check report](docs/images/dependency-check-report.png) | ![Trivy report](docs/images/trivy-report.png) |
+
+The scanners flag outdated libraries in the application (for example, an older embedded Tomcat). In report mode these findings are archived on every run; the fix would be upgrading the affected dependencies, such as the Spring Boot version.
+
+---
+
 # Infraestructura DevSecOps Smart Campus UIS
 
 Este repositorio contiene la configuración y documentación de la infraestructura utilizada para soportar el flujo CI/CD con enfoque DevSecOps aplicado a la plataforma **Smart Campus UIS**.
@@ -1235,6 +1275,7 @@ Validar:
 - Tratar el montaje de `/var/run/docker.sock` como un permiso sensible.
 - Cambiar contraseñas de ejemplo antes de desplegar.
 - Realizar backups periódicos de la base de datos de SonarQube y de los volúmenes relevantes.
+- Trivy y OWASP Dependency-Check funcionan en modo reporte: sus hallazgos se archivan como evidencia en cada ejecución, pero no detienen el despliegue. El Quality Gate de SonarQube sí detiene el pipeline.
 
 ## Alcance de esta receta
 
